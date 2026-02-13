@@ -1,0 +1,302 @@
+package com.chatflow.chatserver.client;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class ChatLoadTestClient {
+  private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+  private static final List<String> PREDEFINED_MESSAGES = List.of(
+      "Hello everyone!",
+      "Can someone help me with this?",
+      "Great work on the release.",
+      "I just pushed a new commit.",
+      "Let's sync in 10 minutes.",
+      "Good morning team.",
+      "Please review my PR.",
+      "Deploy completed successfully.",
+      "I am investigating the bug now.",
+      "Thanks for the update.",
+      "Can we schedule a quick call?",
+      "I will share logs shortly.",
+      "This issue is now resolved.",
+      "Let's move this to backlog.",
+      "Reminder: standup starts soon.",
+      "I need access to production metrics.",
+      "The pipeline is green again.",
+      "Can we prioritize this ticket?",
+      "I updated the documentation.",
+      "Customer reported intermittent errors.",
+      "Please confirm receipt.",
+      "I am testing the fix now.",
+      "Let's rollback this deployment.",
+      "Server latency looks high.",
+      "Can you verify in staging?",
+      "I will monitor for 30 minutes.",
+      "Everything looks stable so far.",
+      "Let's create a postmortem doc.",
+      "I need another reviewer.",
+      "Meeting notes are posted.",
+      "Can we close this incident?",
+      "I am re-running the job.",
+      "The cache has been cleared.",
+      "Please check the dashboard.",
+      "Load test has started.",
+      "Load test has completed.",
+      "Error rate is dropping now.",
+      "CPU utilization is within limits.",
+      "Disk usage is normal.",
+      "Memory pressure is low.",
+      "Let's shard this service.",
+      "Please rotate credentials.",
+      "Security scan finished clean.",
+      "I merged the feature branch.",
+      "Can someone validate analytics?",
+      "We should optimize this query.",
+      "Alert acknowledged.",
+      "Incident bridge is open.",
+      "Root cause identified.",
+      "Final report will be shared today."
+  );
+
+  private ChatLoadTestClient() {
+  }
+
+  public static void main(String[] args) throws Exception {
+    ClientConfig config = ClientConfig.fromArgs(args);
+    printConfig(config);
+
+    ClientMetrics metrics = new ClientMetrics();
+    BlockingQueue<GeneratedChatMessage> queue = new ArrayBlockingQueue<>(config.queueCapacity());
+    CountDownLatch prefillLatch = new CountDownLatch(1);
+
+    MessageGenerator generator = new MessageGenerator(
+        config.totalMessages(),
+        config.roomCount(),
+        PREDEFINED_MESSAGES,
+        queue,
+        prefillLatch,
+        config.prefillTarget()
+    );
+    Thread generatorThread = new Thread(generator, "message-generator");
+    generatorThread.start();
+
+    boolean prefilled = prefillLatch.await(config.prefillWaitSeconds(), TimeUnit.SECONDS);
+    if (!prefilled) {
+      System.out.printf("Prefill timeout after %d seconds; continuing anyway.%n", config.prefillWaitSeconds());
+    }
+
+    long totalStart = System.nanoTime();
+    PhaseResult warmupResult = runWarmupPhase(config, queue, metrics);
+    PhaseResult mainResult = runMainPhase(config, queue, metrics);
+    generatorThread.join();
+    long totalDurationNanos = System.nanoTime() - totalStart;
+    printFinalReport(metrics, warmupResult, mainResult, totalDurationNanos);
+  }
+
+  private static PhaseResult runWarmupPhase(
+      ClientConfig config,
+      BlockingQueue<GeneratedChatMessage> queue,
+      ClientMetrics metrics
+  ) throws InterruptedException, ExecutionException {
+    int plannedMessages = config.warmupMessageCount();
+    ExecutorService executor = Executors.newFixedThreadPool(config.warmupThreads());
+    List<Future<WorkerResult>> futures = new ArrayList<>();
+    long start = System.nanoTime();
+
+    for (int i = 0; i < config.warmupThreads(); i++) {
+      int workerIndex = i;
+      futures.add(executor.submit(() -> warmupWorker(config, queue, metrics, workerIndex)));
+    }
+
+    long success = 0;
+    long failed = 0;
+    for (Future<WorkerResult> future : futures) {
+      WorkerResult result = future.get();
+      success += result.successfulMessages();
+      failed += result.failedMessages();
+    }
+
+    executor.shutdown();
+    executor.awaitTermination(1, TimeUnit.MINUTES);
+    long duration = System.nanoTime() - start;
+    return new PhaseResult("warmup", plannedMessages, success, failed, duration);
+  }
+
+  private static WorkerResult warmupWorker(
+      ClientConfig config,
+      BlockingQueue<GeneratedChatMessage> queue,
+      ClientMetrics metrics,
+      int workerIndex
+  ) {
+    int roomId = (workerIndex % config.roomCount()) + 1;
+    ChatWebSocketConnection connection = new ChatWebSocketConnection(config, roomId, OBJECT_MAPPER, metrics);
+    connection.connect();
+
+    long success = 0;
+    long failed = 0;
+    try {
+      for (int i = 0; i < config.warmupMessagesPerThread(); i++) {
+        GeneratedChatMessage message = queue.take();
+        if (connection.sendWithRetry(message)) {
+          success++;
+          metrics.recordSuccess();
+        } else {
+          failed++;
+          metrics.recordFailure();
+        }
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } finally {
+      connection.close();
+    }
+    return new WorkerResult(success, failed);
+  }
+
+  private static PhaseResult runMainPhase(
+      ClientConfig config,
+      BlockingQueue<GeneratedChatMessage> queue,
+      ClientMetrics metrics
+  ) throws InterruptedException, ExecutionException {
+    int plannedMessages = config.mainMessageCount();
+    if (plannedMessages <= 0) {
+      return new PhaseResult("main", 0, 0, 0, 0);
+    }
+
+    ExecutorService executor = Executors.newFixedThreadPool(config.mainWorkerThreads());
+    AtomicInteger issuedMessages = new AtomicInteger(0);
+    List<Future<WorkerResult>> futures = new ArrayList<>();
+    long start = System.nanoTime();
+
+    try (ConnectionPool pool = new ConnectionPool(config, OBJECT_MAPPER, metrics)) {
+      pool.primeConnections();
+      for (int i = 0; i < config.mainWorkerThreads(); i++) {
+        futures.add(executor.submit(mainWorker(config, queue, metrics, pool, issuedMessages, plannedMessages)));
+      }
+
+      long success = 0;
+      long failed = 0;
+      for (Future<WorkerResult> future : futures) {
+        WorkerResult result = future.get();
+        success += result.successfulMessages();
+        failed += result.failedMessages();
+      }
+      long duration = System.nanoTime() - start;
+      return new PhaseResult("main", plannedMessages, success, failed, duration);
+    } finally {
+      executor.shutdown();
+      executor.awaitTermination(1, TimeUnit.MINUTES);
+    }
+  }
+
+  private static Callable<WorkerResult> mainWorker(
+      ClientConfig config,
+      BlockingQueue<GeneratedChatMessage> queue,
+      ClientMetrics metrics,
+      ConnectionPool pool,
+      AtomicInteger issuedMessages,
+      int plannedMessages
+  ) {
+    return () -> {
+      long success = 0;
+      long failed = 0;
+      while (true) {
+        int index = issuedMessages.getAndIncrement();
+        if (index >= plannedMessages) {
+          break;
+        }
+
+        GeneratedChatMessage message = queue.take();
+        ChatWebSocketConnection connection = pool.borrow(message.roomId());
+        try {
+          if (connection.sendWithRetry(message)) {
+            success++;
+            metrics.recordSuccess();
+          } else {
+            failed++;
+            metrics.recordFailure();
+          }
+        } finally {
+          pool.release(connection);
+        }
+      }
+      return new WorkerResult(success, failed);
+    };
+  }
+
+  private static void printConfig(ClientConfig config) {
+    System.out.println("=== ChatFlow Part 2 Load Test Client ===");
+    System.out.printf("Target: %s%n", config.websocketBaseUrl());
+    System.out.printf("Messages: total=%d, warmup=%d, main=%d%n",
+        config.totalMessages(), config.warmupMessageCount(), config.mainMessageCount());
+    System.out.printf("Warmup: threads=%d, messages/thread=%d%n",
+        config.warmupThreads(), config.warmupMessagesPerThread());
+    System.out.printf("Main: workerThreads=%d, rooms=%d, connectionsPerRoom=%d%n",
+        config.mainWorkerThreads(), config.roomCount(), config.connectionsPerRoom());
+    System.out.printf("Retry: maxRetries=%d, baseBackoffMs=%d%n", config.maxRetries(), config.baseBackoffMs());
+    System.out.println();
+  }
+
+  private static void printFinalReport(
+      ClientMetrics metrics,
+      PhaseResult warmup,
+      PhaseResult main,
+      long totalDurationNanos
+  ) {
+    double totalSeconds = toSeconds(totalDurationNanos);
+    double overallThroughput = totalSeconds > 0 ? metrics.successfulMessages() / totalSeconds : 0.0;
+
+    System.out.println("=== Execution Results ===");
+    printPhase(warmup);
+    printPhase(main);
+    System.out.println();
+    System.out.printf("Successful messages: %d%n", metrics.successfulMessages());
+    System.out.printf("Failed messages: %d%n", metrics.failedMessages());
+    System.out.printf("Total retries: %d%n", metrics.retries());
+    System.out.printf("Total runtime: %.3f sec%n", totalSeconds);
+    System.out.printf("Overall throughput: %.2f messages/sec%n", overallThroughput);
+    System.out.printf("Connections created: %d%n", metrics.totalConnections());
+    System.out.printf("Reconnections: %d%n", metrics.reconnections());
+  }
+
+  private static void printPhase(PhaseResult phase) {
+    System.out.printf("[%s] planned=%d success=%d failed=%d duration=%.3fs throughput=%.2f msg/sec%n",
+        phase.name(),
+        phase.plannedMessages(),
+        phase.successfulMessages(),
+        phase.failedMessages(),
+        toSeconds(phase.durationNanos()),
+        phase.throughput());
+  }
+
+  private static double toSeconds(long nanos) {
+    return nanos / 1_000_000_000.0;
+  }
+
+  private record WorkerResult(long successfulMessages, long failedMessages) {
+  }
+
+  private record PhaseResult(
+      String name,
+      int plannedMessages,
+      long successfulMessages,
+      long failedMessages,
+      long durationNanos
+  ) {
+    private double throughput() {
+      double seconds = toSeconds(durationNanos);
+      return seconds > 0 ? successfulMessages / seconds : 0.0;
+    }
+  }
+}

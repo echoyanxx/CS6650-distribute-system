@@ -1,0 +1,18 @@
+=== ChatFlow Basic Load Test Client ===
+Target: ws://localhost:8080
+Messages: total=500000, warmup=32000, main=468000
+Warmup: threads=32, messages/thread=1000
+Main: workerThreads=32, rooms=20, connectionsPerRoom=2
+Retry: maxRetries=5, baseBackoffMs=100
+
+=== Execution Results ===
+[warmup] planned=32000 success=32000 failed=0 duration=1.660s throughput=19273.26 msg/sec
+[main] planned=468000 success=468000 failed=0 duration=12.749s throughput=36707.45 msg/sec
+
+Successful messages: 500000
+Failed messages: 0
+Total retries: 0
+Total runtime: 14.413 sec
+Overall throughput: 34691.45 messages/sec
+Connections created: 72
+Reconnections: 0

@@ -1,0 +1,113 @@
+package com.chatflow.chatconsumer.messaging;
+
+import com.chatflow.chatconsumer.config.ConsumerProperties;
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.GetResponse;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class RoomConsumerWorker implements Runnable {
+
+  private static final Logger log = LoggerFactory.getLogger(RoomConsumerWorker.class);
+
+  private final int workerId;
+  private final List<String> assignedQueues;
+  private final RabbitMqConnectionManager connectionManager;
+  private final QueueMessageProcessor queueMessageProcessor;
+  private final ConsumerProperties consumerProperties;
+  private final ConsumerMetrics consumerMetrics;
+  private final AtomicBoolean running = new AtomicBoolean(true);
+
+  private volatile Channel channel;
+
+  public RoomConsumerWorker(
+      int workerId,
+      List<String> assignedQueues,
+      RabbitMqConnectionManager connectionManager,
+      QueueMessageProcessor queueMessageProcessor,
+      ConsumerProperties consumerProperties,
+      ConsumerMetrics consumerMetrics
+  ) {
+    this.workerId = workerId;
+    this.assignedQueues = List.copyOf(assignedQueues);
+    this.connectionManager = connectionManager;
+    this.queueMessageProcessor = queueMessageProcessor;
+    this.consumerProperties = consumerProperties;
+    this.consumerMetrics = consumerMetrics;
+  }
+
+  @Override
+  public void run() {
+    consumerMetrics.registerWorker(workerId, assignedQueues);
+
+    while (running.get()) {
+      try {
+        ensureChannel();
+
+        boolean processedMessage = false;
+        for (String queueName : assignedQueues) {
+          if (!running.get()) {
+            break;
+          }
+
+          consumerMetrics.updateWorker(workerId, "POLLING", queueName);
+          GetResponse response = channel.basicGet(queueName, false);
+          if (response == null) {
+            continue;
+          }
+
+          processedMessage = true;
+          consumerMetrics.updateWorker(workerId, "PROCESSING", queueName);
+          queueMessageProcessor.process(channel, queueName, response);
+        }
+
+        if (!processedMessage) {
+          consumerMetrics.updateWorker(workerId, "IDLE", null);
+          sleep(consumerProperties.getIdleSleepMs());
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        stop();
+      } catch (Exception e) {
+        consumerMetrics.updateWorker(workerId, "RETRYING", null);
+        log.warn("Worker {} hit an error: {}", workerId, e.getMessage());
+        closeChannel();
+        sleep(consumerProperties.getRetryBackoffMs());
+      }
+    }
+
+    closeChannel();
+    consumerMetrics.unregisterWorker(workerId);
+  }
+
+  public void stop() {
+    running.set(false);
+    closeChannel();
+  }
+
+  private void ensureChannel() throws IOException, java.util.concurrent.TimeoutException {
+    if (channel != null && channel.isOpen()) {
+      return;
+    }
+
+    channel = connectionManager.createChannel();
+    consumerMetrics.updateWorker(workerId, "CONNECTED", null);
+  }
+
+  private void closeChannel() {
+    connectionManager.closeChannel(channel);
+    channel = null;
+  }
+
+  private void sleep(long delayMs) {
+    try {
+      Thread.sleep(delayMs);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      stop();
+    }
+  }
+}

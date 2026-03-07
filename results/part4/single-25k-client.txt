@@ -4,7 +4,7 @@ Messages: total=25000, warmup=400, main=24600
 Warmup: threads=4, messages/thread=100
 Main: workerThreads=16, rooms=10
 Retry: maxRetries=5, baseBackoffMs=100
-CSV Output: results/part4/final/single-25k-client.csv
+CSV Output: not retained in final submission package
 
 === Execution Results ===
 [warmup] planned=400 success=400 failed=0 duration=12.010s throughput=33.31 msg/sec

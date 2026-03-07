@@ -14,7 +14,7 @@ High-value implementation work completed in-repo:
 - consumer lag metrics exposed on `/health`
 - deployment automation under [`deployment/`](../deployment/README.md)
 - monitoring and benchmark tooling under [`monitoring/`](../monitoring/README.md)
-- final result artifacts under [`results/part4/final/`](./part4/final)
+- final result artifacts under [`results/part4/`](./part4)
 
 ## Tuning Knobs Used
 
@@ -96,7 +96,7 @@ The 4-node ALB cluster-monitoring pass showed all four backends participating in
 - `34.211.75.154` (`server-3`): `12029` session deliveries during the run window
 - `35.89.243.217` (`server-4`): `12383` session deliveries during the run window
 
-Those values came from the per-server counters in [`results/part4/final/alb4-25k-cluster.csv`](./part4/final/alb4-25k-cluster.csv).
+Those values came from the per-server counters in [`results/part4/alb4-25k-cluster.csv`](./part4/alb4-25k-cluster.csv).
 
 ## Current Live Deployment Snapshot
 
@@ -112,15 +112,15 @@ Verified after the recovered `server-1` instance came back with a new public IP:
 
 Primary files to cite in the PDF:
 
-- [`results/part4/final/single-25k-client.txt`](./part4/final/single-25k-client.txt)
-- [`results/part4/final/alb2-25k-client.txt`](./part4/final/alb2-25k-client.txt)
-- [`results/part4/final/alb4-25k-client.txt`](./part4/final/alb4-25k-client.txt)
-- [`results/part4/final/single-25k-cluster.csv`](./part4/final/single-25k-cluster.csv)
-- [`results/part4/final/alb2-25k-cluster.csv`](./part4/final/alb2-25k-cluster.csv)
-- [`results/part4/final/alb4-25k-cluster.csv`](./part4/final/alb4-25k-cluster.csv)
-- [`results/part4/final/single-25k-queue-summary.md`](./part4/final/single-25k-queue-summary.md)
-- [`results/part4/final/alb2-25k-queue-summary.md`](./part4/final/alb2-25k-queue-summary.md)
-- [`results/part4/final/alb4-25k-queue-summary.md`](./part4/final/alb4-25k-queue-summary.md)
+- [`results/part4/single-25k-client.txt`](./part4/single-25k-client.txt)
+- [`results/part4/alb2-25k-client.txt`](./part4/alb2-25k-client.txt)
+- [`results/part4/alb4-25k-client.txt`](./part4/alb4-25k-client.txt)
+- [`results/part4/single-25k-cluster.csv`](./part4/single-25k-cluster.csv)
+- [`results/part4/alb2-25k-cluster.csv`](./part4/alb2-25k-cluster.csv)
+- [`results/part4/alb4-25k-cluster.csv`](./part4/alb4-25k-cluster.csv)
+- [`results/part4/single-25k-queue-summary.md`](./part4/single-25k-queue-summary.md)
+- [`results/part4/alb2-25k-queue-summary.md`](./part4/alb2-25k-queue-summary.md)
+- [`results/part4/alb4-25k-queue-summary.md`](./part4/alb4-25k-queue-summary.md)
 
 ## ROI Note
 

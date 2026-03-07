@@ -22,6 +22,7 @@ public class RoomConsumerWorker implements Runnable {
   private final AtomicBoolean running = new AtomicBoolean(true);
 
   private volatile Channel channel;
+  private volatile AcknowledgementBatcher acknowledgementBatcher;
 
   public RoomConsumerWorker(
       int workerId,
@@ -54,17 +55,21 @@ public class RoomConsumerWorker implements Runnable {
           }
 
           consumerMetrics.updateWorker(workerId, "POLLING", queueName);
-          GetResponse response = channel.basicGet(queueName, false);
-          if (response == null) {
-            continue;
-          }
+          int maxMessagesPerQueue = Math.max(1, consumerProperties.getMaxMessagesPerQueuePerCycle());
+          for (int i = 0; i < maxMessagesPerQueue; i++) {
+            GetResponse response = channel.basicGet(queueName, false);
+            if (response == null) {
+              break;
+            }
 
-          processedMessage = true;
-          consumerMetrics.updateWorker(workerId, "PROCESSING", queueName);
-          queueMessageProcessor.process(channel, queueName, response);
+            processedMessage = true;
+            consumerMetrics.updateWorker(workerId, "PROCESSING", queueName);
+            queueMessageProcessor.process(queueName, response, acknowledgementBatcher);
+          }
         }
 
         if (!processedMessage) {
+          flushAcknowledgements();
           consumerMetrics.updateWorker(workerId, "IDLE", null);
           sleep(consumerProperties.getIdleSleepMs());
         }
@@ -94,12 +99,15 @@ public class RoomConsumerWorker implements Runnable {
     }
 
     channel = connectionManager.createChannel();
+    acknowledgementBatcher = new AcknowledgementBatcher(channel, consumerProperties.getBatchAckSize());
     consumerMetrics.updateWorker(workerId, "CONNECTED", null);
   }
 
   private void closeChannel() {
+    flushAcknowledgements();
     connectionManager.closeChannel(channel);
     channel = null;
+    acknowledgementBatcher = null;
   }
 
   private void sleep(long delayMs) {
@@ -108,6 +116,18 @@ public class RoomConsumerWorker implements Runnable {
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       stop();
+    }
+  }
+
+  private void flushAcknowledgements() {
+    if (acknowledgementBatcher == null) {
+      return;
+    }
+
+    try {
+      acknowledgementBatcher.flush();
+    } catch (IOException e) {
+      log.warn("Worker {} failed to flush batched acknowledgements: {}", workerId, e.getMessage());
     }
   }
 }

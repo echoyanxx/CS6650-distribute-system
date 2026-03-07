@@ -19,6 +19,10 @@ public class ConsumerMetrics {
   private final AtomicLong discardedMessages = new AtomicLong();
   private final AtomicLong scaleEvents = new AtomicLong();
   private final AtomicLong queuedBacklog = new AtomicLong();
+  private final AtomicLong lagSamples = new AtomicLong();
+  private final AtomicLong lastMessageLagMs = new AtomicLong();
+  private final AtomicLong totalMessageLagMs = new AtomicLong();
+  private final AtomicLong maxMessageLagMs = new AtomicLong();
   private final ConcurrentMap<Integer, WorkerStatus> workerStatuses = new ConcurrentHashMap<>();
 
   private volatile Instant lastProcessedAt;
@@ -44,9 +48,15 @@ public class ConsumerMetrics {
     workerStatuses.remove(workerId);
   }
 
-  public void recordProcessed() {
+  public void recordProcessed(long messageLagMs) {
     messagesProcessed.incrementAndGet();
     lastProcessedAt = Instant.now();
+    if (messageLagMs >= 0) {
+      lagSamples.incrementAndGet();
+      lastMessageLagMs.set(messageLagMs);
+      totalMessageLagMs.addAndGet(messageLagMs);
+      maxMessageLagMs.accumulateAndGet(messageLagMs, Math::max);
+    }
   }
 
   public void recordDuplicate() {
@@ -100,6 +110,26 @@ public class ConsumerMetrics {
 
   public long queuedBacklog() {
     return queuedBacklog.get();
+  }
+
+  public long lagSamples() {
+    return lagSamples.get();
+  }
+
+  public long lastMessageLagMs() {
+    return lastMessageLagMs.get();
+  }
+
+  public double averageMessageLagMs() {
+    long samples = lagSamples.get();
+    if (samples == 0) {
+      return 0.0d;
+    }
+    return (double) totalMessageLagMs.get() / samples;
+  }
+
+  public long maxMessageLagMs() {
+    return maxMessageLagMs.get();
   }
 
   public int activeWorkers() {

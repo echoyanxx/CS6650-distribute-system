@@ -14,6 +14,7 @@ Spring Boot RabbitMQ consumer that reads room queues and forwards each message t
 
 - Configurable worker pool with room partitioning
 - Backlog-based scaling between `CHAT_CONSUMER_MIN_WORKERS` and `CHAT_CONSUMER_MAX_WORKERS`
+- Tunable queue polling via `CHAT_CONSUMER_PREFETCH_COUNT`, `CHAT_CONSUMER_BATCH_ACK_SIZE`, and `CHAT_CONSUMER_MAX_MESSAGES_PER_QUEUE_PER_CYCLE`
 - At-least-once queue delivery
 - In-memory duplicate suppression by `messageId`
 - Health endpoint at `GET /health`
@@ -81,6 +82,16 @@ cd consumer
 mvn -DskipTests package
 ```
 
+## Part 4 Tuning Variables
+
+Additional queue-tuning variables:
+
+```bash
+CHAT_CONSUMER_PREFETCH_COUNT=1
+CHAT_CONSUMER_BATCH_ACK_SIZE=1
+CHAT_CONSUMER_MAX_MESSAGES_PER_QUEUE_PER_CYCLE=1
+```
+
 ## Deploy to EC2
 
 From laptop:
@@ -118,5 +129,12 @@ Then start with the Part 3 env vars shown above.
 - `retryCount`
 - `broadcastFailures`
 - `queuedBacklog`
+- `lagSamples`
+- `lastMessageLagMs`
+- `averageMessageLagMs`
+- `maxMessageLagMs`
+- `prefetchCount`
+- `batchAckSize`
+- `maxMessagesPerQueuePerCycle`
 - `broadcastTargets`
 - `workerStatuses`

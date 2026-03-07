@@ -1,6 +1,7 @@
 package com.chatflow.chatconsumer.messaging;
 
 import com.chatflow.chatconsumer.config.RabbitMqProperties;
+import com.chatflow.chatconsumer.config.ConsumerProperties;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
@@ -18,18 +19,23 @@ public class RabbitMqConnectionManager {
   private static final Logger log = LoggerFactory.getLogger(RabbitMqConnectionManager.class);
 
   private final RabbitMqProperties rabbitMqProperties;
+  private final ConsumerProperties consumerProperties;
   private final ReentrantLock lifecycleLock = new ReentrantLock();
 
   private volatile Connection connection;
 
-  public RabbitMqConnectionManager(RabbitMqProperties rabbitMqProperties) {
+  public RabbitMqConnectionManager(
+      RabbitMqProperties rabbitMqProperties,
+      ConsumerProperties consumerProperties
+  ) {
     this.rabbitMqProperties = rabbitMqProperties;
+    this.consumerProperties = consumerProperties;
   }
 
   public Channel createChannel() throws IOException, TimeoutException {
     Connection activeConnection = ensureConnection();
     Channel channel = activeConnection.createChannel();
-    channel.basicQos(1);
+    channel.basicQos(Math.max(1, consumerProperties.getPrefetchCount()));
     return channel;
   }
 

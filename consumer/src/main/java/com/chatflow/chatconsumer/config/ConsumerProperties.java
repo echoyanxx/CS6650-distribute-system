@@ -12,6 +12,9 @@ public class ConsumerProperties {
   private int minWorkers = 2;
   private int maxWorkers = 8;
   private int backlogPerWorker = 25;
+  private int prefetchCount = 1;
+  private int batchAckSize = 1;
+  private int maxMessagesPerQueuePerCycle = 1;
   private long monitorIntervalMs = 5000;
   private long idleSleepMs = 250;
   private long retryBackoffMs = 1000;
@@ -52,6 +55,30 @@ public class ConsumerProperties {
 
   public void setBacklogPerWorker(int backlogPerWorker) {
     this.backlogPerWorker = backlogPerWorker;
+  }
+
+  public int getPrefetchCount() {
+    return prefetchCount;
+  }
+
+  public void setPrefetchCount(int prefetchCount) {
+    this.prefetchCount = prefetchCount;
+  }
+
+  public int getBatchAckSize() {
+    return batchAckSize;
+  }
+
+  public void setBatchAckSize(int batchAckSize) {
+    this.batchAckSize = batchAckSize;
+  }
+
+  public int getMaxMessagesPerQueuePerCycle() {
+    return maxMessagesPerQueuePerCycle;
+  }
+
+  public void setMaxMessagesPerQueuePerCycle(int maxMessagesPerQueuePerCycle) {
+    this.maxMessagesPerQueuePerCycle = maxMessagesPerQueuePerCycle;
   }
 
   public long getMonitorIntervalMs() {

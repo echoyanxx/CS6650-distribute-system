@@ -107,6 +107,7 @@ public class ChannelPool {
         return;
       }
 
+      closeConnection();
       resetPool();
       connection = createConnection();
       declareTopology(connection);

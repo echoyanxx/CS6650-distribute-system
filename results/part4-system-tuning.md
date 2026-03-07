@@ -98,15 +98,6 @@ The 4-node ALB cluster-monitoring pass showed all four backends participating in
 
 Those values came from the per-server counters in [`results/part4/final/alb4-25k-cluster.csv`](./part4/final/alb4-25k-cluster.csv).
 
-## Calibration Runs
-
-Short 10k-message calibration runs were used before the final comparison set:
-
-- single-server calibration: [`results/part4/final/single-calibration-client.txt`](./part4/final/single-calibration-client.txt)
-- 3-node ALB calibration: [`results/part4/final/alb3-calibration-client.txt`](./part4/final/alb3-calibration-client.txt)
-
-These were used to confirm that the repaired queue-backed path was stable before the final monitored runs.
-
 ## Current Live Deployment Snapshot
 
 Verified after the recovered `server-1` instance came back with a new public IP:

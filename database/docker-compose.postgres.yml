@@ -1,0 +1,17 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: chatflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: chatflow
+      POSTGRES_USER: chatflow
+      POSTGRES_PASSWORD: chatflowpass
+    ports:
+      - "5432:5432"
+    volumes:
+      - chatflow-postgres-data:/var/lib/postgresql/data
+      - ./01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+volumes:
+  chatflow-postgres-data:

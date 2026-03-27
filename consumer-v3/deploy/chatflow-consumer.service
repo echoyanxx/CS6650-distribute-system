@@ -1,0 +1,24 @@
+[Unit]
+Description=ChatFlow RabbitMQ Consumer V3
+After=network.target
+
+[Service]
+Type=simple
+User=ec2-user
+WorkingDirectory=/home/ec2-user
+Environment=CHAT_RABBITMQ_HOST=127.0.0.1
+Environment=CHAT_RABBITMQ_PORT=5672
+Environment=CHAT_RABBITMQ_USERNAME=guest
+Environment=CHAT_RABBITMQ_PASSWORD=guest
+Environment=CHAT_CONSUMER_BROADCAST_TARGETS=http://10.0.1.11:8080,http://10.0.1.12:8080,http://10.0.1.13:8080,http://10.0.1.14:8080
+Environment=CHAT_CONSUMER_MIN_WORKERS=2
+Environment=CHAT_CONSUMER_MAX_WORKERS=8
+Environment=CHAT_DB_URL=jdbc:postgresql://127.0.0.1:5432/chatflow
+Environment=CHAT_DB_USERNAME=chatflow
+Environment=CHAT_DB_PASSWORD=chatflowpass
+ExecStart=/usr/bin/java -jar /home/ec2-user/chatflow-consumer-v3.jar
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

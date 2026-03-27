@@ -1,0 +1,10 @@
+{
+  "name": "baseline",
+  "totalMessages": 500000,
+  "warmupThreads": 32,
+  "warmupMessagesPerThread": 1000,
+  "mainThreads": 64,
+  "roomCount": 20,
+  "responseTimeoutMs": 5000,
+  "reportTopN": 10
+}

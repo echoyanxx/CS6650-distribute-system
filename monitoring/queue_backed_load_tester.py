@@ -7,6 +7,8 @@ import random
 import statistics
 import sys
 import time
+import urllib.parse
+import urllib.request
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -42,6 +44,9 @@ class Config:
     host: str
     port: int
     scheme: str
+    consumer_host: str
+    consumer_port: int
+    consumer_scheme: str
     total_messages: int
     warmup_threads: int
     warmup_messages_per_thread: int
@@ -52,6 +57,10 @@ class Config:
     connect_timeout_seconds: int
     base_backoff_ms: int
     metrics_csv: str
+    report_top_n: int
+    report_json_out: str
+    drain_timeout_seconds: int
+    drain_poll_interval_seconds: float
 
     @property
     def warmup_message_count(self) -> int:
@@ -64,6 +73,10 @@ class Config:
     @property
     def websocket_base_url(self) -> str:
         return f"{self.scheme}://{self.host}:{self.port}"
+
+    @property
+    def consumer_base_url(self) -> str:
+        return f"{self.consumer_scheme}://{self.consumer_host}:{self.consumer_port}"
 
 
 @dataclass(frozen=True)
@@ -277,6 +290,9 @@ def parse_args(argv: list[str]) -> Config:
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--scheme", default="ws")
+    parser.add_argument("--consumerHost", default=None)
+    parser.add_argument("--consumerPort", type=int, default=8081)
+    parser.add_argument("--consumerScheme", default="http")
     parser.add_argument("--totalMessages", type=int, default=500_000)
     parser.add_argument("--warmupThreads", type=int, default=32)
     parser.add_argument("--warmupMessagesPerThread", type=int, default=1_000)
@@ -288,12 +304,19 @@ def parse_args(argv: list[str]) -> Config:
     parser.add_argument("--baseBackoffMs", type=int, default=100)
     parser.add_argument("--metricsCsv", default="")
     parser.add_argument("--connectionsPerRoom", default=None)
+    parser.add_argument("--reportTopN", type=int, default=10)
+    parser.add_argument("--reportJsonOut", default="")
+    parser.add_argument("--drainTimeoutSeconds", type=int, default=300)
+    parser.add_argument("--drainPollIntervalSeconds", type=float, default=2.0)
     args = parser.parse_args(argv)
 
     return Config(
         host=args.host,
         port=args.port,
         scheme=args.scheme,
+        consumer_host=args.consumerHost or args.host,
+        consumer_port=args.consumerPort,
+        consumer_scheme=args.consumerScheme,
         total_messages=args.totalMessages,
         warmup_threads=args.warmupThreads,
         warmup_messages_per_thread=args.warmupMessagesPerThread,
@@ -304,6 +327,10 @@ def parse_args(argv: list[str]) -> Config:
         connect_timeout_seconds=args.connectTimeoutSeconds,
         base_backoff_ms=args.baseBackoffMs,
         metrics_csv=args.metricsCsv,
+        report_top_n=args.reportTopN,
+        report_json_out=args.reportJsonOut,
+        drain_timeout_seconds=args.drainTimeoutSeconds,
+        drain_poll_interval_seconds=args.drainPollIntervalSeconds,
     )
 
 
@@ -394,6 +421,7 @@ async def run_phase(
 def print_config(config: Config) -> None:
     print("=== Queue-Backed Load Tester ===")
     print(f"Target: {config.scheme}://{config.host}:{config.port}")
+    print(f"Consumer API: {config.consumer_base_url}")
     print(
         f"Messages: total={config.total_messages}, warmup={config.warmup_message_count}, "
         f"main={config.main_message_count}"
@@ -403,6 +431,8 @@ def print_config(config: Config) -> None:
     print(f"Retry: maxRetries={config.max_retries}, baseBackoffMs={config.base_backoff_ms}")
     if config.metrics_csv:
         print(f"CSV Output: {config.metrics_csv}")
+    if config.report_json_out:
+        print(f"Report JSON: {config.report_json_out}")
     print()
 
 
@@ -465,12 +495,86 @@ def latency_ms(started_at: float) -> float:
     return (time.perf_counter() - started_at) * 1000.0
 
 
+def iso_utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def http_json(url: str, timeout: float = 10.0) -> dict:
+    request = urllib.request.Request(url)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode())
+
+
+def counter_delta(payload: dict, baseline: dict | None, field: str) -> int:
+    current_value = int(payload.get(field, 0))
+    if baseline is None:
+        return current_value
+    return current_value - int(baseline.get(field, 0))
+
+
+def wait_for_pipeline_drain(
+    config: Config,
+    baseline_health: dict | None,
+    expected_processed_messages: int,
+) -> dict | None:
+    deadline = time.time() + config.drain_timeout_seconds
+    last_payload = None
+
+    while time.time() < deadline:
+        try:
+            payload = http_json(f"{config.consumer_base_url}/health", timeout=5.0)
+        except Exception:
+            payload = None
+
+        if payload is not None:
+            last_payload = payload
+            processed_delta = (
+                counter_delta(payload, baseline_health, "persistedMessages")
+                + counter_delta(payload, baseline_health, "duplicatePersistedMessages")
+                + counter_delta(payload, baseline_health, "dlqDepth")
+            )
+            if (
+                int(payload.get("deliveryQueueDepth", 0)) == 0
+                and int(payload.get("persistenceQueueDepth", 0)) == 0
+                and int(payload.get("pendingStatsFlushes", 0)) == 0
+                and processed_delta >= expected_processed_messages
+            ):
+                return payload
+
+        time.sleep(config.drain_poll_interval_seconds)
+
+    return last_payload
+
+
+def fetch_metrics_report(config: Config, start_time: str, end_time: str) -> dict:
+    query = urllib.parse.urlencode(
+        {
+            "startTime": start_time,
+            "endTime": end_time,
+            "topN": config.report_top_n,
+        }
+    )
+    return http_json(f"{config.consumer_base_url}/api/v1/metrics/report?{query}", timeout=15.0)
+
+
+def write_json(path: str, payload: dict) -> None:
+    output = Path(path)
+    if output.parent:
+        output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(payload, indent=2) + "\n")
+
+
 async def async_main(argv: list[str]) -> int:
     config = parse_args(argv)
     print_config(config)
 
     metrics = Metrics()
     csv_writer = CsvWriter(config.metrics_csv) if config.metrics_csv else None
+    try:
+        baseline_health = await asyncio.to_thread(http_json, f"{config.consumer_base_url}/health", 5.0)
+    except Exception:
+        baseline_health = None
+    report_start_time = iso_utc_now()
     total_started_at = time.perf_counter()
 
     try:
@@ -497,7 +601,44 @@ async def async_main(argv: list[str]) -> int:
             csv_writer.close()
 
     total_duration = time.perf_counter() - total_started_at
+    report_end_time = iso_utc_now()
     print_final_report(metrics, warmup, main, total_duration)
+
+    drained_payload = await asyncio.to_thread(
+        wait_for_pipeline_drain,
+        config,
+        baseline_health,
+        metrics.successful_messages,
+    )
+    if drained_payload is None:
+        print()
+        print("=== Metrics Report ===")
+        print("Consumer health endpoint was not reachable after the run.")
+        return 0
+
+    print()
+    print("=== Drain Status ===")
+    print(json.dumps(drained_payload, indent=2))
+    if (
+        int(drained_payload.get("deliveryQueueDepth", 0)) != 0
+        or int(drained_payload.get("persistenceQueueDepth", 0)) != 0
+        or int(drained_payload.get("pendingStatsFlushes", 0)) != 0
+    ):
+        print("Drain timeout reached before the pipeline fully cleared; fetching the report anyway.")
+
+    try:
+        report_payload = await asyncio.to_thread(fetch_metrics_report, config, report_start_time, report_end_time)
+    except Exception as exc:
+        print()
+        print("=== Metrics Report ===")
+        print(f"Failed to fetch report: {exc}")
+        return 0
+
+    print()
+    print("=== Metrics Report ===")
+    print(json.dumps(report_payload, indent=2, default=str))
+    if config.report_json_out:
+        write_json(config.report_json_out, report_payload)
     return 0
 
 

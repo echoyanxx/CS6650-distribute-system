@@ -8,8 +8,10 @@ Monitoring and tuning tools for Part 4.
 - `queue_backed_load_tester.py` - standalone WebSocket load tester for `server-v2` + consumer fan-out
 - `requirements.txt` - Python dependency list for the queue-backed load sender
 - `collect_cluster_metrics.py` - polls ALB, `server-v2`, consumer, RabbitMQ management, and optional EC2 system stats into CSV
+- `collect_local_persistence_metrics.py` - polls local `consumer-v3`, `server-v2`, RabbitMQ, PostgreSQL, and system metrics into CSV
 - `summarize_queue_profile.py` - turns the collected CSV into a short queue-profile assessment
 - `run_tuning_matrix.sh` - runs a client-thread/consumer-worker sweep and stores per-run outputs
+- `run_persistence_tuning_matrix.sh` - runs the required local batch-size / flush-interval sweep for `consumer-v3`
 
 ## Metrics Collected
 
@@ -88,4 +90,4 @@ This script is the expensive part of Part 4. It is intended for when you want th
 ## Boundary
 
 - `client-part1/` and `client-part2/` stay as previous-assignment clients.
-- `monitoring/queue_backed_load_tester.py` is the isolated load sender for the queue-backed deployment in this assignment.
+- `monitoring/queue_backed_load_tester.py` is the isolated load sender for the queue-backed deployment in this assignment and now also fetches the post-run metrics report from `consumer-v3`.

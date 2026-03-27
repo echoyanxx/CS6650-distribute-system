@@ -1,0 +1,6 @@
+batch_size,flush_interval_ms,overall_throughput,dlq_depth,client_log,report_json
+100,100,178.81,0,/Users/echoyan/NEU/CS6650 distribute system/load-tests/results/tuning/batch100-flush100-client.txt,/Users/echoyan/NEU/CS6650 distribute system/load-tests/results/tuning/batch100-flush100-report.json
+500,100,173.68,0,/Users/echoyan/NEU/CS6650 distribute system/load-tests/results/tuning/batch500-flush100-client.txt,/Users/echoyan/NEU/CS6650 distribute system/load-tests/results/tuning/batch500-flush100-report.json
+500,500,208.50,0,/Users/echoyan/NEU/CS6650 distribute system/load-tests/results/tuning/batch500-flush500-client.txt,/Users/echoyan/NEU/CS6650 distribute system/load-tests/results/tuning/batch500-flush500-report.json
+1000,500,176.52,0,/Users/echoyan/NEU/CS6650 distribute system/load-tests/results/tuning/batch1000-flush500-client.txt,/Users/echoyan/NEU/CS6650 distribute system/load-tests/results/tuning/batch1000-flush500-report.json
+5000,1000,214.43,0,/Users/echoyan/NEU/CS6650 distribute system/load-tests/results/tuning/batch5000-flush1000-client.txt,/Users/echoyan/NEU/CS6650 distribute system/load-tests/results/tuning/batch5000-flush1000-report.json
